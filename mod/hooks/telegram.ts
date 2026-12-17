@@ -528,7 +528,7 @@ const CAL_DONE = /^(сделал[аи]?|готово|выполнил[аи]?)[^\
 const CAL_ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
 const CATS: Record<string, string> = { book: 'книга', movie: 'фильм', series: 'сериал', anime: 'аниме', fanfic: 'фанфик' }
 const CAL_TTL = 7 * 86_400_000
-type CalItem = { id: string; type: CalType; title: string; at: string | null; url: string | null; category: string | null }
+type CalItem = { id: string; type: CalType; title: string; at: string | null; url: string | null; category: string | null; owner?: 'sasha' | 'katya' }
 type CalQ = { id: string; item: CalItem; ts: number }
 export type CalCfg = { url: string; secret: string }
 
@@ -623,7 +623,8 @@ async function calendarRoute(io: Io, cfg: TgConfig, c: CalCfg, type: CalType, te
 }
 
 // team_calendar_add: из любого чата Claude; те же POST и очередь
-export async function calendarTool(io: Io, e: { type?: unknown; title?: unknown; at?: unknown; url?: unknown; category?: unknown }): Promise<string> {
+// owner — чья запись; без него сайт решает сам, как раньше
+export async function calendarTool(io: Io, e: { type?: unknown; title?: unknown; at?: unknown; url?: unknown; category?: unknown }, owner?: 'sasha' | 'katya'): Promise<string> {
   const c = await readCalendar(io)
   if (!c) return 'Календарь не настроен: проверьте ~/.claude/calendar.json (url — https://, http только localhost)'
   const type = e.type as CalType
@@ -632,7 +633,7 @@ export async function calendarTool(io: Io, e: { type?: unknown; title?: unknown;
   const at = typeof e.at === 'string' && e.at ? e.at : null
   if (type !== 'journal' && !(at && CAL_ISO.test(at) && !isNaN(Date.parse(at)))) throw new Error('Нужен at: ISO с часовым поясом, например 2026-12-10T10:00:00+03:00')
   const category = typeof e.category === 'string' && e.category in CATS ? e.category : null
-  return calendarAdd(io, c, { id: `tg-c${io.now()}`, type, title, at: type === 'journal' ? null : at, url: typeof e.url === 'string' && e.url ? e.url : null, category })
+  return calendarAdd(io, c, { id: `tg-c${io.now()}`, type, title, at: type === 'journal' ? null : at, url: typeof e.url === 'string' && e.url ? e.url : null, category, ...(owner ? { owner } : {}) })
 }
 
 // ---- attachments: Telegram files saved under tg/files, the paths travel with the item

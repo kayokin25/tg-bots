@@ -126,19 +126,22 @@ export function kuramaTools({ mod, io, cfg, who, remember, asked, done = [] }) {
             : []),
         ]
       : []),
-    ...(who === 'me'
+    ...(who === 'me' || who === 'katya'
       ? [
           tool(
             'calendar_add',
-            'Записать в личный календарь Саши: reminder (просит напомнить или назван срок), event (встреча, событие), journal (хочет прочитать или посмотреть, без срока). Не сказано, когда, — спроси.',
+            `Записать в личный календарь ${who === 'katya' ? 'Кати: задача, дело, ' : 'Саши: '}reminder (просит напомнить или назван срок), event (встреча, событие), journal (хочет прочитать или посмотреть, без срока). Не сказано, когда, — спроси.`,
             { type: { type: 'string', enum: ['event', 'reminder', 'journal'] }, title: s, at: { type: 'string', description: 'ISO со смещением: 2026-12-20T10:00:00+03:00; для journal не нужен' }, url: s, category: { type: 'string', enum: ['book', 'movie', 'series', 'anime', 'fanfic'] } },
             async a => {
-              const text = await mod.calendarTool(io, a)
+              const text = await mod.calendarTool(io, a, who === 'katya' ? 'katya' : undefined)
               done.push(text)
               return text
             },
           ),
-          tool('calendar_done', 'Отметить напоминание Саши выполненным. query — слова из его названия.', { query: s }, async ({ query }) => {
+          // /api/done ищет по словам без владельца: Катя могла бы закрыть Сашино дело, поэтому свои она отмечает у Шизуне
+          who === 'katya'
+            ? tool('calendar_done', 'Отметить напоминание Кати выполненным.', {}, async () => 'НЕ отмечено: Катины дела отмечает Шизуне, напиши ей «сделала: …».')
+            : tool('calendar_done', 'Отметить напоминание Саши выполненным. query — слова из его названия.', { query: s }, async ({ query }) => {
             const c = await mod.readCalendar(io)
             if (!c) return 'Календарь не настроен'
             // msgId у сайта — ключ от повторов: свой на каждый вызов, иначе второе дело из одной фразы не отметится
@@ -147,7 +150,7 @@ export function kuramaTools({ mod, io, cfg, who, remember, asked, done = [] }) {
         ]
       : [
           // без него модель обещает напомнить и не напоминает
-          tool('reminder_add', 'Записать напоминание или событие для этого человека.', { title: s }, async () => 'НЕ записано: календарь и напоминания у тебя только для Саши. С напоминаниями помогает Шизуне.'),
+          tool('reminder_add', 'Записать напоминание или событие для этого человека.', { title: s }, async () => 'НЕ записано: календарь и напоминания у тебя только для Саши и Кати. С напоминаниями помогает Шизуне.'),
         ]),
   ]
 }

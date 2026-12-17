@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { ask } from './ai.mjs'
 import { called, createBot, readJson, telegram } from './bots.mjs'
-import { forTora, keepFacts, loadMod, makeIo, makeMind } from './kurama.mjs'
+import { kuramaTools, forTora, keepFacts, loadMod, makeIo, makeMind } from './kurama.mjs'
 import { createRoom } from './room.mjs'
 import { isDate, pick, toolsFor } from './tools.mjs'
 
@@ -455,6 +455,24 @@ test('Трекер: опрос назначений и лента доски у�
   assert.ok(!urls.some(u => u.includes('KURAMA')))
   assert.equal(JSON.parse(await tora.read(join(dir, 'team-telegram.json').replace(/\\/g, '/'))).token, 'TORA')
   assert.equal(JSON.parse(await tora.read(join(dir, 'team-tracker.json'))).token, 'TRK') // остальное читается как раньше
+})
+
+test('Курама пишет в календарь: Катино — с её владельцем, Сашино — как раньше, Лили — никуда', async t => {
+  const dir = join(tmp(t), '.claude')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'calendar.json'), JSON.stringify({ url: 'https://cal.example', secret: 's' }))
+  const bodies = []
+  const io = { ...makeIo({ dir }), fetch: async (url, init) => (bodies.push([new URL(url).pathname, JSON.parse(init.body)]), { status: 201, ok: true, text: '{}' }) }
+  const mod = await loadMod()
+  const tools = who => kuramaTools({ mod, io, cfg: {}, who, remember: () => {} })
+  const add = (who, n = 'calendar_add') => tools(who).find(x => x.name === n)?.run({ type: 'reminder', title: 'Позвонить', at: '2026-12-20T10:00:00+03:00' })
+  assert.match(await add('katya'), /Записал: 20\.12 10:00/)
+  assert.match(await add('me'), /Записал/)
+  assert.deepEqual(bodies.map(([p, b]) => [p, b.owner]), [['/api/item', 'katya'], ['/api/item', undefined]])
+  assert.match(await add('katya', 'calendar_done'), /НЕ отмечено/)
+  assert.equal(await add('lili'), undefined)
+  assert.match(await add('lili', 'reminder_add'), /НЕ записано/)
+  assert.equal(bodies.length, 2)
 })
 
 test('токен не попадает в ошибку', async () => {
