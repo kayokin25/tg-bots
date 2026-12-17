@@ -72,7 +72,7 @@ test('Трекер: права, защита от чужого ключа, пр�
 })
 
 // Вместо сети — заготовленные ответы OpenAI
-const setup = (t, replies, { random = () => 0.99, now } = {}) => {
+const setup = (t, replies, { random = () => 0.99, now, banter = true } = {}) => {
   const dir = tmp(t)
   cpSync(new URL('./personas', import.meta.url), join(dir, 'personas'), { recursive: true })
   const asked = [], sent = []
@@ -82,7 +82,7 @@ const setup = (t, replies, { random = () => 0.99, now } = {}) => {
     if (!r) throw new Error('обрыв')
     return new Response(JSON.stringify(r.error ? { error: { code: r.error } } : { status: 'completed', ...r }), { status: r.http ?? 200 })
   }
-  const room = createRoom({ ids, file: join(dir, 'room.json'), random, now, pause: async () => {} })
+  const room = createRoom({ ids, file: join(dir, 'room.json'), random, now, banter, pause: async () => {} })
   const make = (who, extra = {}) => {
     const tg = async (method, p) => {
       if (method !== 'sendMessage') return
@@ -276,6 +276,7 @@ test('реплики без спроса: редко, в любое время, 
   const go = async m => (bot.handle(m), await room.idle(), sent.length)
   assert.equal(await go(at('идёт снег')), 0)
   assert.equal(await go(at('опять снег')), 1) // промолчал — попытка не потрачена
+  now += 5 * 60_000 // ветка Изуны (4 минуты после её реплики) кончилась, отклик без обращения не сработает
   assert.equal(await go(at('и снег')), 1) // рано
   assert.equal(asked[1].tools.length, 0)
   now += 31 * 60_000
@@ -318,6 +319,39 @@ test('Изуна и Тобирама отзываются на упоминан�
     assert.equal(await go(x, 0.41, [T, I]), 'tobirama', x)
   }
   for (const x of ['Повтори, который час.', 'Торт в холодильнике.', 'Второй вариант лучше.']) assert.equal(await go(x, 0.39), 'izuna', x)
+})
+
+test('Тобирама и Изуна отзываются без обращения: имя, своя ветка, своя тема; рабочее и выключатель — молчат', async t => {
+  const go = async (texts, opts = {}) => {
+    const { make, room, sent, asked } = setup(t, Array(5).fill(say('Хм.')), { random: () => 0.25, ...opts }) // 0.25: отклик по теме проходит, реплика без спроса (20%) — нет
+    make(T), make(I)
+    for (const text of texts) {
+      room.hear(msg(1, text))
+      await room.idle()
+    }
+    return sent.map((x, i) => `${x.by}:${input(asked[i]).match(/Тебя упомянули|продолжает твой разговор|Тебе написал человек/)?.[0]}`)
+  }
+  assert.deepEqual(await go(['а где Изуна?']), ['izuna:Тебя упомянули'])
+  assert.deepEqual(await go(['вчера смотрела фильм']), ['izuna:продолжает твой разговор'])
+  assert.deepEqual(await go(['какая техника у Хаширамы']), ['tobirama:продолжает твой разговор'])
+  assert.deepEqual(await go(['Изуна, привет', 'и тебе не хворать', 'ну да']), ['izuna:Тебе написал человек', 'izuna:продолжает твой разговор']) // ветка, потом пауза 3 минуты
+  assert.deepEqual(await go(['Изуна, привет', 'а по TASK-5 что?']), ['izuna:Тебе написал человек'])
+  assert.deepEqual(await go(['фильм про сроки в трекере']), [])
+  assert.deepEqual(await go(['водитель напечатал']), []) // не тема: только целые слова
+  assert.deepEqual(await go(['фильм про covid-19']), ['izuna:продолжает твой разговор']) // ключ задачи — только заглавными
+  assert.deepEqual(await go(['а где Изуна?'], { banter: false }), [])
+})
+
+test('реплика без спроса бывает разговором двоих: Изуна заговаривает с Тобирамой, тот отвечает', async t => {
+  const rolls = [0.01, 0.5, 0.1] // шанс реплики, выбор Изуны, свой разговор
+  const { make, room, sent, asked } = setup(t, [say('Тобирама, опять снег.'), say('Вижу.')], { random: () => rolls.shift() ?? 0.99 })
+  make(T), make(I)
+  room.hear(msg(1, 'идёт снег'))
+  await room.idle()
+  assert.deepEqual(sent.map(x => x.by), ['izuna', 'tobirama'])
+  assert.equal(sent[0].reply_parameters, undefined) // не ответ на сообщение человека
+  assert.match(input(asked[0]), /начни короткий разговор/)
+  assert.match(input(asked[1]), /К тебе обратился другой бот/)
 })
 
 test('Курама: вопрос чата → группа → ответ в чат; обращение → входящие', async t => {
